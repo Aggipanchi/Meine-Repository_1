@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>자유로운 마인드맵</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg: #f7f6f3;
+    --surface: #ffffff;
+    --border: rgba(0,0,0,0.1);
+    --text: #1a1a1a;
+    --text2: #666;
+    --accent: #2563eb;
+    --danger: #dc2626;
+    --radius: 10px;
+    --toolbar-h: 52px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Pretendard', 'Apple SD Gothic Neo', sans-serif; background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; }
+
+  /* 환영 레이어 */
+  #welcome-overlay {
+    position: fixed; inset: 0; background: var(--accent); color: white;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    z-index: 2000; transition: opacity 0.8s ease, visibility 0.8s;
+  }
+  #welcome-overlay.hide { opacity: 0; visibility: hidden; }
+  #welcome-overlay h1 { font-size: 32px; margin-bottom: 10px; }
+
+  /* APP */
+  #app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* SIDEBAR */
+  #sidebar {
+    position: fixed; left: 0; top: 0; bottom: 0; width: 240px;
+    background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; z-index: 100; transition: transform 0.25s;
+  }
+  #sidebar.hidden { transform: translateX(-240px); }
+  .sidebar-top {
+    padding: 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .sidebar-top h2 { font-size: 15px; font-weight: 700; }
+  .btn-icon {
+    width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 7px;
+    background: transparent; cursor: pointer; display: flex; align-items: center;
+    justify-content: center; font-size: 15px; transition: background 0.15s;
+  }
+  .btn-icon:hover { background: var(--bg); }
+  #map-list { flex: 1; overflow-y: auto; padding: 8px; }
+  .map-item {
+    padding: 10px 12px; border-radius: 8px; cursor: pointer; font-size: 13px;
+    display: flex; align-items: center; justify-content: space-between;
+    transition: background 0.15s; margin-bottom: 2px;
+  }
+  .map-item:hover { background: var(--bg); }
+  .map-item.active { background: #eff6ff; color: var(--accent); font-weight: 600; }
+  .map-item-del {
+    opacity: 0; font-size: 12px; color: var(--danger); cursor: pointer;
+    padding: 2px 6px; border-radius: 4px;
+  }
+  .map-item:hover .map-item-del { opacity: 1; }
+
+  /* TOOLBAR */
+  #toolbar {
+    position: fixed; top: 0; left: 240px; right: 0; height: var(--toolbar-h);
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 6px; padding: 0 14px;
+    z-index: 90; transition: left 0.25s;
+  }
+  #toolbar.full { left: 0; }
+  .tb { font-size: 12px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 7px;
+    background: var(--surface); color: var(--text); cursor: pointer; white-space: nowrap;
+    transition: background 0.15s; }
+  .tb:hover { background: var(--bg); }
+  .tb.danger { color: var(--danger); }
+  .tb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; flex-shrink: 0; }
+  .clr { width: 18px; height: 18px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; flex-shrink: 0; }
+  .clr.active { border-color: #333; }
+  #map-title-input {
+    font-size: 14px; font-weight: 600; border: none; outline: none; background: transparent;
+    color: var(--text); min-width: 80px; max-width: 200px;
+  }
+  .saving-badge {
+    font-size: 11px; color: var(--text2); opacity: 0; transition: opacity 0.3s;
+  }
+  .saving-badge.show { opacity: 1; }
+
+  /* CANVAS */
+  #canvas-wrap {
+    position: fixed; top: var(--toolbar-h); left: 240px; right: 0; bottom: 0;
+    overflow: hidden; transition: left 0.25s;
+  }
+  #canvas-wrap.full { left: 0; }
+  svg#cv { width: 100%; height: 100%; cursor: default; }
+  .nd { cursor: grab; }
+  .nd:active { cursor: grabbing; }
+  .edge { fill: none; stroke: #c0bdb4; stroke-width: 1.5; pointer-events: none; }
+  .nd-toggle { cursor: pointer; pointer-events: all; }
+
+  /* EDIT INPUT */
+  #eb { display: none; position: fixed; z-index: 200; }
+  #ei {
+    font-size: 13px; padding: 4px 8px; border: 2px solid var(--accent); border-radius: 7px;
+    background: var(--surface); color: var(--text); outline: none; min-width: 80px;
+    box-shadow: 0 2px 8px rgba(37,99,235,0.15);
+  }
+
+  /* CTX MENU */
+  #ctx {
+    display: none; position: fixed; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 10px; padding: 4px 0;
+    z-index: 300; min-width: 150px; box-shadow: 0 4px 16px rgba(0,0,0,0.1);
+  }
+  .ci { padding: 8px 14px; font-size: 13px; cursor: pointer; }
+  .ci:hover { background: var(--bg); }
+  .ci.d { color: var(--danger); }
+
+  /* HINT */
+  #hint {
+    position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%);
+    font-size: 11px; color: var(--text2); pointer-events: none; white-space: nowrap;
+    background: var(--surface); padding: 4px 12px; border-radius: 20px;
+    border: 1px solid var(--border);
+  }
+
+  /* MODAL */
+  #modal-bg {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.3);
+    z-index: 500; align-items: center; justify-content: center;
+  }
+  #modal-bg.show { display: flex; }
+  .modal {
+    background: var(--surface); border-radius: 14px; padding: 28px 28px 24px;
+    width: 320px; box-shadow: 0 8px 32px rgba(0,0,0,0.12);
+  }
+  .modal h3 { font-size: 16px; font-weight: 700; margin-bottom: 14px; }
+  .modal input {
+    width: 100%; padding: 10px 13px; border: 1px solid var(--border); border-radius: 8px;
+    font-size: 14px; margin-bottom: 14px; outline: none;
+  }
+  .modal input:focus { border-color: var(--accent); }
+  .modal-btns { display: flex; gap: 8px; justify-content: flex-end; }
+  .btn-cancel { padding: 8px 16px; border: 1px solid var(--border); border-radius: 7px;
+    background: none; cursor: pointer; font-size: 13px; }
+  .btn-confirm { padding: 8px 16px; background: var(--accent); color: #fff;
+    border: none; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 600; }
+</style>
+</head>
+<body>
+
+<div id="welcome-overlay">
+  <h1>🧠 환영합니다!</h1>
+  <p>자유롭게 마인드맵을 그려보세요.</p>
+</div>
+
+<div id="app">
+  <div id="sidebar">
+    <div class="sidebar-top">
+      <h2>📋 내 마인드맵</h2>
+      <button class="btn-icon" id="btn-new-map" title="새 마인드맵">＋</button>
+    </div>
+    <div id="map-list"></div>
+  </div>
+
+  <div id="toolbar">
+    <button class="btn-icon" id="btn-sidebar-toggle" title="사이드바">☰</button>
+    <div class="tb-sep"></div>
+    <input id="map-title-input" value="제목 없음" maxlength="40">
+    <span class="saving-badge" id="saving-badge">저장 중...</span>
+    <div class="tb-sep"></div>
+    <button class="tb" id="bChild">+ 자식</button>
+    <button class="tb" id="bSib">+ 형제</button>
+    <button class="tb" id="bEdit">✏ 편집</button>
+    <button class="tb" id="bToggle">▼ 접기</button>
+    <button class="tb danger" id="bDel">✕ 삭제</button>
+    <div class="tb-sep"></div>
+    <div class="clr active" data-f="#BFDBFE" data-t="#1e40af" style="background:#BFDBFE"></div>
+    <div class="clr" data-f="#A7F3D0" data-t="#065f46" style="background:#A7F3D0"></div>
+    <div class="clr" data-f="#FED7AA" data-t="#92400e" style="background:#FED7AA"></div>
+    <div class="clr" data-f="#FECACA" data-t="#991b1b" style="background:#FECACA"></div>
+    <div class="clr" data-f="#DDD6FE" data-t="#4c1d95" style="background:#DDD6FE"></div>
+    <div class="clr" data-f="#FEF08A" data-t="#713f12" style="background:#FEF08A"></div>
+    <div class="clr" data-f="#E5E7EB" data-t="#374151" style="background:#E5E7EB"></div>
+    <div class="tb-sep"></div>
+    <button class="tb" id="bAddRoot">+ 루트</button>
+    <button class="tb" id="bReset">초기화</button>
+  </div>
+
+  <div id="canvas-wrap">
+    <svg id="cv">
+      <g id="eG"></g>
+      <g id="nG"></g>
+    </svg>
+  </div>
+  <div id="hint">더블클릭: 편집 · 우클릭: 메뉴 · Alt+드래그: 화면이동 · 휠: 확대/축소</div>
+</div>
+
+<div id="ctx">
+  <div class="ci" id="cmChild">자식 노드 추가</div>
+  <div class="ci" id="cmSib">형제 노드 추가</div>
+  <div class="ci" id="cmEdit">이름 편집</div>
+  <div class="ci" id="cmToggle">접기 / 펼치기</div>
+  <div class="ci" id="cmColor">색상 적용</div>
+  <div class="ci d" id="cmDel">삭제 (하위 포함)</div>
+</div>
+<div id="eb"><input id="ei"></div>
+<div id="modal-bg">
+  <div class="modal">
+    <h3>새 마인드맵</h3>
+    <input type="text" id="modal-title" placeholder="마인드맵 제목" maxlength="40">
+    <div class="modal-btns">
+      <button class="btn-cancel" id="modal-cancel">취소</button>
+      <button class="btn-confirm" id="modal-confirm">만들기</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const SUPA_URL = 'https://beixycfwtwpkpadptgrw.supabase.co';
+const SUPA_KEY = 'sb_publishable_twiEOP1zp1KW5mTn8fTSOw_K03Q04mW';
+const { createClient } = supabase;
+const sb = createClient(SUPA_URL, SUPA_KEY);
+
+let maps = [], currentMapId = null, nodes = [], nid = 1, sel = null;
+let drag = null, dragOff = { x: 0, y: 0 }, vx = 0, vy = 0, vs = 1, pan = null;
+let color = { f: '#BFDBFE', t: '#1e40af' }, saveTimer = null, sidebarVisible = true;
+
+const cv = document.getElementById('cv'), eG = document.getElementById('eG'), nG = document.getElementById('nG');
+const ctx = document.getElementById('ctx'), eb = document.getElementById('eb'), ei = document.getElementById('ei');
+const savingBadge = document.getElementById('saving-badge');
+
+// ── App 시작 및 환영 레이어 제어 ────────────────────────────────
+window.onload = () => {
+  setTimeout(() => {
+    document.getElementById('welcome-overlay').classList.add('hide');
+  }, 2000); // 2초 후 사라짐
+  loadMaps();
+};
+
+async function loadMaps() {
+  const { data } = await sb.from('mindmaps').select('id,title,updated_at').order('updated_at', { ascending: false });
+  maps = data || [];
+  renderMapList();
+  if (maps.length > 0) loadMap(maps[0].id);
+  else showEmpty();
+}
+
+function renderMapList() {
+  const list = document.getElementById('map-list');
+  list.innerHTML = '';
+  maps.forEach(m => {
+    const div = document.createElement('div');
+    div.className = 'map-item' + (m.id === currentMapId ? ' active' : '');
+    div.innerHTML = `<span>${escHtml(m.title)}</span><span class="map-item-del" title="삭제">✕</span>`;
+    div.querySelector('span:first-child').onclick = () => loadMap(m.id);
+    div.querySelector('.map-item-del').onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm(`"${m.title}" 마인드맵을 삭제할까요?`)) return;
+      await sb.from('mindmaps').delete().eq('id', m.id);
+      maps = maps.filter(x => x.id !== m.id);
+      if (currentMapId === m.id) { currentMapId = null; nodes = []; nid = 1; sel = null; renderAll(); showEmpty(); }
+      renderMapList();
+    };
+    list.appendChild(div);
+  });
+}
+
+function showEmpty() {
+  document.getElementById('map-title-input').value = '새 마인드맵을 만들어 보세요';
+  nodes = []; nid = 1; sel = null; renderAll();
+}
+
+async function loadMap(id) {
+  currentMapId = id;
+  const { data } = await sb.from('mindmaps').select('*').eq('id', id).single();
+  if (!data) return;
+  document.getElementById('map-title-input').value = data.title;
+  nodes = data.data.nodes || [];
+  nid = data.data.nid || 1;
+  sel = null; vx = 0; vy = 0; vs = 1;
+  applyView(); renderAll(); renderMapList();
+}
+
+async function saveCurrentMap() {
+  if (!currentMapId) return;
+  const title = document.getElementById('map-title-input').value.trim() || '제목 없음';
+  savingBadge.classList.add('show');
+  await sb.from('mindmaps').update({
+    title, data: { nodes, nid }, updated_at: new Date().toISOString()
+  }).eq('id', currentMapId);
+  maps = maps.map(m => m.id === currentMapId ? { ...m, title } : m);
+  renderMapList();
+  setTimeout(() => savingBadge.classList.remove('show'), 1500);
+}
+
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveCurrentMap, 1200);
+}
+
+document.getElementById('btn-new-map').onclick = () => {
+  document.getElementById('modal-title').value = '';
+  document.getElementById('modal-bg').classList.add('show');
+  setTimeout(() => document.getElementById('modal-title').focus(), 100);
+};
+
+document.getElementById('modal-cancel').onclick = () => document.getElementById('modal-bg').classList.remove('show');
+document.getElementById('modal-confirm').onclick = async () => {
+  const title = document.getElementById('modal-title').value.trim() || '제목 없음';
+  document.getElementById('modal-bg').classList.remove('show');
+  const defaultData = {
+    nodes: [{ id: 'n1', label: title, x: 200, y: 200, pid: null, fill: '#BFDBFE', tc: '#1e40af', collapsed: false }],
+    nid: 2
+  };
+  const { data } = await sb.from('mindmaps').insert({ title, data: defaultData }).select().single();
+  maps.unshift(data);
+  renderMapList();
+  loadMap(data.id);
+};
+
+// ── 이하 마인드맵 로직 (기존과 동일) ───────────────────────────
+document.getElementById('map-title-input').addEventListener('input', scheduleSave);
+document.getElementById('btn-sidebar-toggle').onclick = () => {
+  sidebarVisible = !sidebarVisible;
+  document.getElementById('sidebar').classList.toggle('hidden', !sidebarVisible);
+  document.getElementById('toolbar').classList.toggle('full', !sidebarVisible);
+  document.getElementById('canvas-wrap').classList.toggle('full', !sidebarVisible);
+};
+
+const W = n => Math.max(90, n.label.length * 8.5 + 28), H = 34, gn = id => nodes.find(n => n.id === id);
+function addNode(label, x, y, pid, f, t) {
+  const id = 'n' + (nid++);
+  nodes.push({ id, label, x, y, pid: pid || null, fill: f || color.f, tc: t || color.t, collapsed: false });
+  renderAll(); scheduleSave(); return id;
+}
+function visibleIds() {
+  const hidden = new Set();
+  nodes.forEach(n => { if (n.collapsed) markHidden(n.id, hidden, true); });
+  return new Set(nodes.map(n => n.id).filter(id => !hidden.has(id)));
+}
+function markHidden(pid, set, skipSelf) {
+  if (!skipSelf) set.add(pid);
+  nodes.filter(n => n.pid === pid).forEach(c => markHidden(c.id, set, false));
+}
+function svgPt(cx, cy) {
+  const r = cv.getBoundingClientRect();
+  return { x: (cx - r.left - vx) / vs, y: (cy - r.top - vy) / vs };
+}
+function applyView() {
+  const t = `translate(${vx},${vy}) scale(${vs})`;
+  eG.setAttribute('transform', t); nG.setAttribute('transform', t);
+}
+function renderAll() {
+  nG.innerHTML = ''; eG.innerHTML = '';
+  const vis = visibleIds();
+  nodes.forEach(n => { if (vis.has(n.id) && n.pid && vis.has(n.pid)) renderEdge(n); });
+  nodes.forEach(n => { if (vis.has(n.id)) renderNode(n); });
+}
+function renderEdge(n) {
+  const p = gn(n.pid); if (!p) return;
+  const x1 = p.x + W(p) / 2, y1 = p.y + H / 2, x2 = n.x, y2 = n.y + H / 2, mx = (x1 + x2) / 2;
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('class', 'edge');
+  path.setAttribute('d', `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+  eG.appendChild(path);
+}
+function renderNode(n) {
+  const w = W(n), g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  g.setAttribute('class', 'nd'); g.setAttribute('transform', `translate(${n.x},${n.y})`);
+  const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  rect.setAttribute('width', w); rect.setAttribute('height', H); rect.setAttribute('rx', '8');
+  rect.setAttribute('fill', n.fill); rect.setAttribute('stroke', sel === n.id ? '#2563eb' : 'rgba(0,0,0,0.12)');
+  rect.setAttribute('stroke-width', sel === n.id ? '2' : '1');
+  const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  txt.setAttribute('x', w / 2); txt.setAttribute('y', H / 2); txt.setAttribute('fill', n.tc);
+  txt.setAttribute('font-size', '13'); txt.setAttribute('dominant-baseline', 'middle'); txt.setAttribute('text-anchor', 'middle');
+  txt.setAttribute('pointer-events', 'none'); txt.textContent = n.label;
+  g.appendChild(rect); g.appendChild(txt);
+  if (nodes.some(c => c.pid === n.id)) {
+    const btn = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    btn.setAttribute('class', 'nd-toggle'); btn.setAttribute('x', w - 8); btn.setAttribute('y', H / 2);
+    btn.setAttribute('fill', n.tc); btn.setAttribute('font-size', '10'); btn.setAttribute('dominant-baseline', 'middle');
+    btn.setAttribute('text-anchor', 'middle'); btn.textContent = n.collapsed ? '►' : '▼';
+    btn.onclick = (e) => { e.stopPropagation(); n.collapsed = !n.collapsed; renderAll(); scheduleSave(); };
+    g.appendChild(btn);
+  }
+  g.onmousedown = (e) => { if (e.button === 0) { e.stopPropagation(); sel = n.id; drag = n.id; const pt = svgPt(e.clientX, e.clientY); dragOff = { x: pt.x - n.x, y: pt.y - n.y }; renderAll(); } };
+  g.ondblclick = (e) => { e.stopPropagation(); startEdit(n.id); };
+  g.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); sel = n.id; renderAll(); ctx.style.display = 'block'; ctx.style.left = e.clientX + 'px'; ctx.style.top = e.clientY + 'px'; };
+  nG.appendChild(g);
+}
+function startEdit(id) {
+  const n = gn(id); if (!n) return;
+  sel = id; const cvR = cv.getBoundingClientRect();
+  const sx = n.x * vs + vx + cvR.left, sy = n.y * vs + vy + cvR.top, sw = W(n) * vs;
+  ei.value = n.label; ei.style.width = Math.max(80, sw) + 'px';
+  eb.style.display = 'block'; eb.style.left = sx + 'px'; eb.style.top = sy + 'px';
+  ei.focus(); ei.select();
+  const done = () => { const v = ei.value.trim(); if (v) { n.label = v; scheduleSave(); } eb.style.display = 'none'; renderAll(); };
+  ei.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') done(); };
+  ei.onblur = done;
+}
+function addChild() { if (!sel || !currentMapId) return; const p = gn(sel); p.collapsed = false; const kids = nodes.filter(c => c.pid === sel); const ny = kids.length > 0 ? kids[kids.length - 1].y + 44 : p.y; const id = addNode('새 노드', p.x + W(p) + 50, ny, sel); sel = id; renderAll(); setTimeout(() => startEdit(id), 50); }
+function addSibling() { if (!sel || !currentMapId) return; const n = gn(sel); const pid = n.pid; const sibs = nodes.filter(s => s.pid === pid); const last = sibs[sibs.length - 1]; const id = addNode('새 노드', n.x, last.y + 44, pid); sel = id; renderAll(); setTimeout(() => startEdit(id), 50); }
+function delSelected() { if (!sel) return; if (!confirm('삭제할까요?')) return; const rec = (id) => { nodes.filter(c => c.pid === id).forEach(c => rec(c.id)); nodes = nodes.filter(n => n.id !== id); }; rec(sel); sel = null; renderAll(); scheduleSave(); }
+function applyColor() { if (!sel) return; const n = gn(sel); n.fill = color.f; n.tc = color.t; renderAll(); scheduleSave(); }
+document.getElementById('bAddRoot').onclick = () => { if (!currentMapId) return; const r = cv.getBoundingClientRect(); const pt = svgPt(r.left + r.width / 2, r.top + r.height / 2); const id = addNode('새 루트', pt.x - 44, pt.y - 17, null); sel = id; renderAll(); setTimeout(() => startEdit(id), 50); };
+document.getElementById('bChild').onclick = addChild; document.getElementById('bSib').onclick = addSibling; document.getElementById('bEdit').onclick = () => { if (sel) startEdit(sel); };
+document.getElementById('bToggle').onclick = () => { const n = gn(sel); if (n) { n.collapsed = !n.collapsed; renderAll(); scheduleSave(); } };
+document.getElementById('bDel').onclick = delSelected;
+document.getElementById('bReset').onclick = () => { if (confirm('초기화할까요?')) { nodes = []; nid = 1; sel = null; renderAll(); scheduleSave(); } };
+document.querySelectorAll('.clr').forEach(b => { b.onclick = () => { document.querySelectorAll('.clr').forEach(c => c.classList.remove('active')); b.classList.add('active'); color = { f: b.dataset.f, t: b.dataset.t }; applyColor(); }; });
+cv.onmousedown = (e) => { if (e.target === cv || e.target === eG || e.target === nG) { if (e.altKey || e.button === 1) { pan = { x: e.clientX - vx, y: e.clientY - vy }; e.preventDefault(); } else { sel = null; renderAll(); ctx.style.display = 'none'; } } };
+cv.onmousemove = (e) => { if (pan) { vx = e.clientX - pan.x; vy = e.clientY - pan.y; applyView(); } if (drag) { const pt = svgPt(e.clientX, e.clientY); const n = gn(drag); if (n) { n.x = pt.x - dragOff.x; n.y = pt.y - dragOff.y; renderAll(); } } };
+cv.onmouseup = () => { if (drag) scheduleSave(); drag = null; pan = null; };
+cv.onwheel = (e) => { e.preventDefault(); const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, d = e.deltaY > 0 ? 0.88 : 1.12; vx = mx - (mx - vx) * d; vy = my - (my - vy) * d; vs = Math.min(4, Math.max(0.15, vs * d)); applyView(); };
+document.onmousedown = e => { if (!ctx.contains(e.target)) ctx.style.display = 'none'; };
+function escHtml(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+applyView();
+</script>
+</body>
+</html>
